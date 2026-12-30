@@ -1,80 +1,1338 @@
-cmake_minimum_required(VERSION 3.22)
+name: Build Windows VST3 & Installer
 
-project(AetherTune VERSION 1.0.0 LANGUAGES C CXX)
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
 
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
+permissions:
+  contents: write
 
-include(FetchContent)
+jobs:
+  build-windows:
+    runs-on: windows-2022
 
-FetchContent_Declare(
-    JUCE
-    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG        8.0.4
-    GIT_SHALLOW    TRUE
-)
+    steps:
+      - name: Setup MSVC x64 Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
 
-FetchContent_MakeAvailable(JUCE)
+      - name: Generate complete AetherTune VST3 project
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "Source" | Out-Null
+          New-Item -ItemType Directory -Force -Path "installer" | Out-Null
+          New-Item -ItemType Directory -Force -Path "Output" | Out-Null
 
-juce_add_plugin(AetherTune
-    COMPANY_NAME                "Aether Audio"
-    IS_SYNTH                    FALSE
-    NEEDS_MIDI_INPUT            FALSE
-    NEEDS_MIDI_OUTPUT           FALSE
-    IS_MIDI_EFFECT              FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-    COPY_PLUGIN_AFTER_BUILD     FALSE
-    PLUGIN_MANUFACTURER_CODE    Aeth
-    PLUGIN_CODE                 Atun
-    FORMATS                     VST3
-    PRODUCT_NAME                "AetherTune"
-    DESCRIPTION                 "Pastel cyber-sigilism automatic vocal pitch corrector"
-    VST3_CATEGORIES             "Fx" "Pitch Shift"
-)
+          $cmake = @'
+          cmake_minimum_required(VERSION 3.22)
 
-juce_generate_juce_header(AetherTune)
+          project(AetherTune VERSION 1.0.0 LANGUAGES C CXX)
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Source/PluginProcessor.cpp")
-    set(AETHER_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Source")
-elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/PluginProcessor.cpp")
-    set(AETHER_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-else()
-    file(GLOB_RECURSE AETHER_FOUND_PROC "${CMAKE_CURRENT_SOURCE_DIR}/*/PluginProcessor.cpp")
-    list(FILTER AETHER_FOUND_PROC EXCLUDE REGEX "/build/")
-    list(LENGTH AETHER_FOUND_PROC AETHER_FOUND_COUNT)
-    if(AETHER_FOUND_COUNT GREATER 0)
-        list(GET AETHER_FOUND_PROC 0 AETHER_PROC_PATH)
-        get_filename_component(AETHER_SRC_DIR "${AETHER_PROC_PATH}" DIRECTORY)
-    else()
-        message(FATAL_ERROR "PluginProcessor.cpp not found. Upload the complete Source/ folder from the ZIP into your GitHub repository.")
-    endif()
-endif()
+          set(CMAKE_CXX_STANDARD 17)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          set(CMAKE_CXX_EXTENSIONS OFF)
 
-message(STATUS "AetherTune source directory: ${AETHER_SRC_DIR}")
+          include(FetchContent)
 
-target_sources(AetherTune
-    PRIVATE
-        "${AETHER_SRC_DIR}/PluginProcessor.cpp"
-        "${AETHER_SRC_DIR}/PluginEditor.cpp"
-)
+          FetchContent_Declare(
+              JUCE
+              GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+              GIT_TAG        8.0.4
+              GIT_SHALLOW    TRUE
+          )
 
-target_include_directories(AetherTune
-    PRIVATE
-        "${AETHER_SRC_DIR}"
-)
+          FetchContent_MakeAvailable(JUCE)
 
-target_compile_definitions(AetherTune
-    PUBLIC
-        JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0
-        JUCE_VST3_CAN_REPLACE_VST2=0
-)
+          juce_add_plugin(AetherTune
+              COMPANY_NAME                "Aether Audio"
+              IS_SYNTH                    FALSE
+              NEEDS_MIDI_INPUT            FALSE
+              NEEDS_MIDI_OUTPUT           FALSE
+              IS_MIDI_EFFECT              FALSE
+              EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+              COPY_PLUGIN_AFTER_BUILD     FALSE
+              PLUGIN_MANUFACTURER_CODE    Aeth
+              PLUGIN_CODE                 Atun
+              FORMATS                     VST3
+              PRODUCT_NAME                "AetherTune"
+              DESCRIPTION                 "Pastel cyber-sigilism automatic vocal pitch corrector"
+              VST3_CATEGORIES             "Fx" "Pitch Shift"
+          )
 
-target_link_libraries(AetherTune
-    PRIVATE
-        juce::juce_audio_utils
-    PUBLIC
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_warning_flags
-)
+          juce_generate_juce_header(AetherTune)
+
+          target_sources(AetherTune
+              PRIVATE
+                  "${CMAKE_CURRENT_SOURCE_DIR}/Source/PluginProcessor.cpp"
+                  "${CMAKE_CURRENT_SOURCE_DIR}/Source/PluginEditor.cpp"
+          )
+
+          target_include_directories(AetherTune
+              PRIVATE
+                  "${CMAKE_CURRENT_SOURCE_DIR}/Source"
+          )
+
+          target_compile_definitions(AetherTune
+              PUBLIC
+                  JUCE_WEB_BROWSER=0
+                  JUCE_USE_CURL=0
+                  JUCE_VST3_CAN_REPLACE_VST2=0
+          )
+
+          target_link_libraries(AetherTune
+              PRIVATE
+                  juce::juce_audio_utils
+              PUBLIC
+                  juce::juce_recommended_config_flags
+                  juce::juce_recommended_warning_flags
+          )
+          '@
+          Set-Content -Path "CMakeLists.txt" -Value $cmake -Encoding utf8NoBOM
+
+          $iss = @'
+          #define MyAppName "AetherTune VST3"
+          #define MyAppVersion "1.0.0"
+          #define MyAppPublisher "Aether Audio"
+
+          [Setup]
+          AppId={{8E5F2A71-4C9B-42E1-A6A4-91D3D0F1B842}
+          AppName={#MyAppName}
+          AppVersion={#MyAppVersion}
+          AppPublisher={#MyAppPublisher}
+          DefaultDirName={commoncf64}\VST3\AetherTune.vst3
+          DisableDirPage=yes
+          DisableProgramGroupPage=yes
+          OutputDir=..\Output
+          OutputBaseFilename=AetherTune_Setup_Win64
+          Compression=lzma2/ultra64
+          SolidCompression=yes
+          ArchitecturesAllowed=x64compatible
+          ArchitecturesInstallIn64BitMode=x64compatible
+          PrivilegesRequired=admin
+          WizardStyle=modern
+
+          [Languages]
+          Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
+          Name: "english"; MessagesFile: "compiler:Default.isl"
+
+          [Files]
+          Source: "..\build\AetherTune_artefacts\Release\VST3\AetherTune.vst3\*"; DestDir: "{commoncf64}\VST3\AetherTune.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+          [UninstallDelete]
+          Type: filesandordirs; Name: "{commoncf64}\VST3\AetherTune.vst3"
+
+          [Messages]
+          FinishedLabel=Instalacion completada. Abre tu DAW (FL Studio, Ableton, Reaper, Cubase) y vuelve a escanear los plugins VST3 para cargar AetherTune.
+          '@
+          Set-Content -Path "installer/AetherTune.iss" -Value $iss -Encoding utf8NoBOM
+
+          $pitchDetector = @'
+          #pragma once
+
+          #include <algorithm>
+          #include <array>
+          #include <cmath>
+          #include <iterator>
+          #include <vector>
+
+          class VocalPitchDetector
+          {
+          public:
+              void prepare(double newSampleRate)
+              {
+                  sampleRate = (newSampleRate > 8000.0) ? newSampleRate : 44100.0;
+
+                  constexpr float hpfCutoffHz = 65.0f;
+                  const float rc = 1.0f / (2.0f * 3.14159265f * hpfCutoffHz);
+                  const float dt = 1.0f / static_cast<float>(sampleRate);
+                  hpfCoeff = rc / (rc + dt);
+                  hpfPrevIn = 0.0f;
+                  hpfPrevOut = 0.0f;
+
+                  windowSize = std::clamp(static_cast<int>(sampleRate * 0.028), 1024, 4096);
+                  halfWindow = windowSize / 2;
+                  hopSize = std::max(128, windowSize / 8);
+
+                  const int ringSize = windowSize * 2;
+                  ringBuffer.assign(static_cast<size_t>(ringSize), 0.0f);
+                  analysisFrame.assign(static_cast<size_t>(windowSize), 0.0f);
+                  yinBuffer.assign(static_cast<size_t>(halfWindow + 1), 0.0f);
+
+                  writePos = 0;
+                  samplesSinceAnalysis = 0;
+                  lastValidHz = 0.0f;
+                  lastRms = 0.0f;
+                  hasPitch = false;
+                  medianHistory.fill(0.0f);
+                  medianIndex = 0;
+              }
+
+              void reset()
+              {
+                  std::fill(ringBuffer.begin(), ringBuffer.end(), 0.0f);
+                  writePos = 0;
+                  samplesSinceAnalysis = 0;
+                  hpfPrevIn = 0.0f;
+                  hpfPrevOut = 0.0f;
+                  lastValidHz = 0.0f;
+                  lastRms = 0.0f;
+                  hasPitch = false;
+                  medianHistory.fill(0.0f);
+                  medianIndex = 0;
+              }
+
+              bool pushSample(float inputMono, float minHz, float maxHz)
+              {
+                  const float filtered = hpfCoeff * (hpfPrevOut + inputMono - hpfPrevIn);
+                  hpfPrevIn = inputMono;
+                  hpfPrevOut = filtered;
+
+                  const int ringSize = static_cast<int>(ringBuffer.size());
+                  ringBuffer[static_cast<size_t>(writePos)] = filtered;
+                  writePos = (writePos + 1) % ringSize;
+                  ++samplesSinceAnalysis;
+
+                  if (samplesSinceAnalysis < hopSize)
+                      return false;
+
+                  samplesSinceAnalysis = 0;
+                  analyseLatestFrame(minHz, maxHz);
+                  return true;
+              }
+
+              float getFrequencyHz() const noexcept { return lastValidHz; }
+              float getRmsLevel() const noexcept { return lastRms; }
+              bool isVoiced() const noexcept { return hasPitch; }
+
+          private:
+              void analyseLatestFrame(float minHz, float maxHz)
+              {
+                  const int ringSize = static_cast<int>(ringBuffer.size());
+                  float energy = 0.0f;
+
+                  int readPos = writePos - windowSize;
+                  if (readPos < 0)
+                      readPos += ringSize;
+
+                  for (int i = 0; i < windowSize; ++i)
+                  {
+                      const float s = ringBuffer[static_cast<size_t>(readPos)];
+                      analysisFrame[static_cast<size_t>(i)] = s;
+                      energy += s * s;
+                      readPos = (readPos + 1) % ringSize;
+                  }
+
+                  lastRms = std::sqrt(energy / static_cast<float>(windowSize));
+
+                  if (lastRms < 0.008f)
+                  {
+                      hasPitch = false;
+                      return;
+                  }
+
+                  const float safeMinHz = std::max(50.0f, minHz);
+                  const float safeMaxHz = std::max(safeMinHz + 40.0f, maxHz);
+
+                  const int minLag = std::max(2, static_cast<int>(sampleRate / safeMaxHz));
+                  const int maxLag = std::min(halfWindow - 1, static_cast<int>(sampleRate / safeMinHz));
+
+                  if (maxLag <= minLag + 2)
+                  {
+                      hasPitch = false;
+                      return;
+                  }
+
+                  yinBuffer[0] = 1.0f;
+                  float runningSum = 0.0f;
+
+                  for (int tau = 1; tau <= maxLag + 1; ++tau)
+                  {
+                      float sum = 0.0f;
+                      for (int i = 0; i < halfWindow; ++i)
+                      {
+                          const float diff = analysisFrame[static_cast<size_t>(i)]
+                                           - analysisFrame[static_cast<size_t>(i + tau)];
+                          sum += diff * diff;
+                      }
+                      runningSum += sum;
+                      yinBuffer[static_cast<size_t>(tau)] = (runningSum > 1.0e-12f)
+                          ? (sum * static_cast<float>(tau) / runningSum)
+                          : 1.0f;
+                  }
+
+                  constexpr float threshold = 0.14f;
+                  int bestTau = -1;
+
+                  for (int tau = minLag; tau <= maxLag; ++tau)
+                  {
+                      if (yinBuffer[static_cast<size_t>(tau)] < threshold)
+                      {
+                          while (tau + 1 <= maxLag
+                                 && yinBuffer[static_cast<size_t>(tau + 1)] < yinBuffer[static_cast<size_t>(tau)])
+                          {
+                              ++tau;
+                          }
+                          bestTau = tau;
+                          break;
+                      }
+                  }
+
+                  if (bestTau < 0)
+                  {
+                      float minVal = 1.0f;
+                      int minTau = -1;
+                      for (int tau = minLag; tau <= maxLag; ++tau)
+                      {
+                          const float v = yinBuffer[static_cast<size_t>(tau)];
+                          if (v < minVal)
+                          {
+                              minVal = v;
+                              minTau = tau;
+                          }
+                      }
+                      if (minVal < 0.34f)
+                          bestTau = minTau;
+                  }
+
+                  if (bestTau <= 0)
+                  {
+                      hasPitch = false;
+                      return;
+                  }
+
+                  float refinedTau = static_cast<float>(bestTau);
+                  if (bestTau > minLag && bestTau < maxLag)
+                  {
+                      const float s0 = yinBuffer[static_cast<size_t>(bestTau - 1)];
+                      const float s1 = yinBuffer[static_cast<size_t>(bestTau)];
+                      const float s2 = yinBuffer[static_cast<size_t>(bestTau + 1)];
+                      const float denom = 2.0f * (s0 - 2.0f * s1 + s2);
+                      if (std::abs(denom) > 1.0e-7f)
+                      {
+                          const float delta = std::clamp((s0 - s2) / denom, -0.5f, 0.5f);
+                          refinedTau += delta;
+                      }
+                  }
+
+                  const float rawHz = static_cast<float>(sampleRate) / refinedTau;
+                  if (rawHz < safeMinHz || rawHz > safeMaxHz || !std::isfinite(rawHz))
+                  {
+                      hasPitch = false;
+                      return;
+                  }
+
+                  medianHistory[static_cast<size_t>(medianIndex)] = rawHz;
+                  medianIndex = (medianIndex + 1) % 3;
+
+                  float sorted[3] = { medianHistory[0], medianHistory[1], medianHistory[2] };
+                  if (sorted[0] > 0.0f && sorted[1] > 0.0f && sorted[2] > 0.0f)
+                  {
+                      std::sort(std::begin(sorted), std::end(sorted));
+                      lastValidHz = sorted[1];
+                  }
+                  else
+                  {
+                      lastValidHz = rawHz;
+                  }
+
+                  hasPitch = true;
+              }
+
+              double sampleRate = 44100.0;
+              int windowSize = 1200;
+              int halfWindow = 600;
+              int hopSize = 150;
+
+              std::vector<float> ringBuffer;
+              std::vector<float> analysisFrame;
+              std::vector<float> yinBuffer;
+
+              int writePos = 0;
+              int samplesSinceAnalysis = 0;
+
+              float hpfCoeff = 0.99f;
+              float hpfPrevIn = 0.0f;
+              float hpfPrevOut = 0.0f;
+
+              float lastValidHz = 0.0f;
+              float lastRms = 0.0f;
+              bool hasPitch = false;
+
+              std::array<float, 3> medianHistory{};
+              int medianIndex = 0;
+          };
+          '@
+          Set-Content -Path "Source/PitchDetector.h" -Value $pitchDetector -Encoding utf8NoBOM
+
+          $pitchShifter = @'
+          #pragma once
+
+          #include <algorithm>
+          #include <cmath>
+          #include <vector>
+
+          class VocalPitchShifter
+          {
+          public:
+              void prepare(double newSampleRate, int maxChannels)
+              {
+                  sampleRate = (newSampleRate > 8000.0) ? newSampleRate : 44100.0;
+                  const int chCount = std::max(1, maxChannels);
+
+                  windowLength = std::clamp(static_cast<float>(sampleRate * 0.032), 512.0f, 4096.0f);
+                  minDelay = 4.0f;
+                  meanDelay = minDelay + 0.5f * windowLength;
+
+                  int requiredSize = static_cast<int>(windowLength * 3.0f) + 64;
+                  bufferSize = 1;
+                  while (bufferSize < requiredSize)
+                      bufferSize <<= 1;
+                  bufferMask = bufferSize - 1;
+
+                  delayLines.assign(static_cast<size_t>(chCount), std::vector<float>(static_cast<size_t>(bufferSize), 0.0f));
+                  writePos = 0;
+                  phase = 0.0f;
+              }
+
+              void reset()
+              {
+                  for (auto& ch : delayLines)
+                      std::fill(ch.begin(), ch.end(), 0.0f);
+                  writePos = 0;
+                  phase = 0.0f;
+              }
+
+              void advancePhase(float ratio) noexcept
+              {
+                  const float clampedRatio = std::clamp(ratio, 0.5f, 2.0f);
+                  const float rate = (1.0f - clampedRatio) / windowLength;
+                  phase += rate;
+                  while (phase >= 1.0f)
+                      phase -= 1.0f;
+                  while (phase < 0.0f)
+                      phase += 1.0f;
+                  writePos = (writePos + 1) & bufferMask;
+              }
+
+              float processChannel(int channel, float inputSample, float wetAmount) noexcept
+              {
+                  if (channel < 0 || channel >= static_cast<int>(delayLines.size()))
+                      return inputSample;
+
+                  auto& buf = delayLines[static_cast<size_t>(channel)];
+                  buf[static_cast<size_t>(writePos)] = inputSample;
+
+                  const float phaseA = phase;
+                  float phaseB = phase + 0.5f;
+                  if (phaseB >= 1.0f)
+                      phaseB -= 1.0f;
+
+                  const float delayA = minDelay + phaseA * windowLength;
+                  const float delayB = minDelay + phaseB * windowLength;
+
+                  constexpr float twoPi = 6.28318530718f;
+                  const float winA = 0.5f - 0.5f * std::cos(twoPi * phaseA);
+                  const float winB = 1.0f - winA;
+
+                  const float shifted = readHermite(buf, delayA) * winA
+                                      + readHermite(buf, delayB) * winB;
+
+                  const float alignedDry = readHermite(buf, meanDelay);
+
+                  const float out = alignedDry + (shifted - alignedDry) * std::clamp(wetAmount, 0.0f, 1.0f);
+                  return std::clamp(out, -1.5f, 1.5f);
+              }
+
+          private:
+              float readHermite(const std::vector<float>& buf, float delaySamples) const noexcept
+              {
+                  const float readPos = static_cast<float>(writePos) - delaySamples;
+                  const int idx = static_cast<int>(std::floor(readPos));
+                  const float frac = readPos - static_cast<float>(idx);
+
+                  const float y0 = buf[static_cast<size_t>((idx - 1) & bufferMask)];
+                  const float y1 = buf[static_cast<size_t>((idx)     & bufferMask)];
+                  const float y2 = buf[static_cast<size_t>((idx + 1) & bufferMask)];
+                  const float y3 = buf[static_cast<size_t>((idx + 2) & bufferMask)];
+
+                  const float c0 = y1;
+                  const float c1 = 0.5f * (y2 - y0);
+                  const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+                  const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+
+                  return ((c3 * frac + c2) * frac + c1) * frac + c0;
+              }
+
+              double sampleRate = 44100.0;
+              float windowLength = 1411.0f;
+              float minDelay = 4.0f;
+              float meanDelay = 709.5f;
+              int bufferSize = 4096;
+              int bufferMask = 4095;
+              int writePos = 0;
+              float phase = 0.0f;
+              std::vector<std::vector<float>> delayLines;
+          };
+          '@
+          Set-Content -Path "Source/PitchShifter.h" -Value $pitchShifter -Encoding utf8NoBOM
+
+          $lookAndFeel = @'
+          #pragma once
+
+          #include <JuceHeader.h>
+          #include <cmath>
+
+          class CyberSigilLookAndFeel : public juce::LookAndFeel_V4
+          {
+          public:
+              CyberSigilLookAndFeel()
+              {
+                  setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xff231724));
+                  setColour(juce::ComboBox::textColourId, juce::Colour(0xfffce8f0));
+                  setColour(juce::ComboBox::outlineColourId, juce::Colour(0x88f4a4c0));
+                  setColour(juce::ComboBox::arrowColourId, juce::Colour(0xfff8bbd0));
+                  setColour(juce::PopupMenu::backgroundColourId, juce::Colour(0xff1e1420));
+                  setColour(juce::PopupMenu::textColourId, juce::Colour(0xfffce8f0));
+                  setColour(juce::PopupMenu::highlightedBackgroundColourId, juce::Colour(0xffec8fb4));
+                  setColour(juce::PopupMenu::highlightedTextColourId, juce::Colour(0xff1a0f18));
+              }
+
+              void drawRotarySlider(juce::Graphics& g,
+                                    int x, int y, int width, int height,
+                                    float sliderPos,
+                                    const float rotaryStartAngle,
+                                    const float rotaryEndAngle,
+                                    juce::Slider& slider) override
+              {
+                  juce::ignoreUnused(slider);
+
+                  const float boundsSize = static_cast<float>(juce::jmin(width, height));
+                  const float cx = static_cast<float>(x) + static_cast<float>(width) * 0.5f;
+                  const float cy = static_cast<float>(y) + static_cast<float>(height) * 0.5f;
+                  const float outerR = boundsSize * 0.44f;
+                  const float knobR = outerR * 0.72f;
+                  const float angle = rotaryStartAngle + sliderPos * (rotaryEndAngle - rotaryStartAngle);
+
+                  constexpr int tickCount = 28;
+                  for (int i = 0; i < tickCount; ++i)
+                  {
+                      const float norm = static_cast<float>(i) / static_cast<float>(tickCount - 1);
+                      const float tAngle = rotaryStartAngle + norm * (rotaryEndAngle - rotaryStartAngle);
+                      const bool active = norm <= sliderPos + 0.001f;
+
+                      const float r1 = outerR * 0.86f;
+                      const float r2 = active ? outerR * 1.03f : outerR * 0.96f;
+
+                      const float x1 = cx + std::sin(tAngle) * r1;
+                      const float y1 = cy - std::cos(tAngle) * r1;
+                      const float x2 = cx + std::sin(tAngle) * r2;
+                      const float y2 = cy - std::cos(tAngle) * r2;
+
+                      g.setColour(active ? juce::Colour(0xffd94d8c) : juce::Colour(0x452b1625));
+                      g.drawLine(x1, y1, x2, y2, active ? 2.4f : 1.4f);
+                  }
+
+                  juce::Path arcPath;
+                  arcPath.addCentredArc(cx, cy, outerR * 0.81f, outerR * 0.81f, 0.0f,
+                                        rotaryStartAngle, angle, true);
+                  g.setColour(juce::Colour(0xffec5c9b));
+                  g.strokePath(arcPath, juce::PathStrokeType(2.8f, juce::PathStrokeType::curved,
+                                                             juce::PathStrokeType::rounded));
+
+                  g.setColour(juce::Colour(0x55290d1f));
+                  g.fillEllipse(cx - knobR + 1.0f, cy - knobR + 6.0f, knobR * 2.0f, knobR * 2.0f);
+
+                  juce::ColourGradient bodyGrad(juce::Colour(0xff3b2738), cx - knobR * 0.5f, cy - knobR * 0.7f,
+                                                juce::Colour(0xff140c15), cx + knobR * 0.5f, cy + knobR * 0.8f,
+                                                false);
+                  g.setGradientFill(bodyGrad);
+                  g.fillEllipse(cx - knobR, cy - knobR, knobR * 2.0f, knobR * 2.0f);
+
+                  g.setColour(juce::Colour(0x99fbd1e3));
+                  g.drawEllipse(cx - knobR + 1.2f, cy - knobR + 1.2f, (knobR - 1.2f) * 2.0f, (knobR - 1.2f) * 2.0f, 1.4f);
+
+                  const float innerR = knobR * 0.68f;
+                  juce::ColourGradient capGrad(juce::Colour(0xff231623), cx, cy - innerR,
+                                               juce::Colour(0xff352235), cx, cy + innerR, false);
+                  g.setGradientFill(capGrad);
+                  g.fillEllipse(cx - innerR, cy - innerR, innerR * 2.0f, innerR * 2.0f);
+
+                  g.setColour(juce::Colour(0x40f8bbd0));
+                  g.drawEllipse(cx - innerR, cy - innerR, innerR * 2.0f, innerR * 2.0f, 1.0f);
+
+                  const float px = cx + std::sin(angle) * (knobR * 0.72f);
+                  const float py = cy - std::cos(angle) * (knobR * 0.72f);
+                  const float p0x = cx + std::sin(angle) * (knobR * 0.28f);
+                  const float p0y = cy - std::cos(angle) * (knobR * 0.28f);
+
+                  g.setColour(juce::Colour(0xffffcbe0));
+                  g.drawLine(p0x, p0y, px, py, 3.0f);
+                  g.setColour(juce::Colour(0xffff4d94));
+                  g.fillEllipse(px - 3.0f, py - 3.0f, 6.0f, 6.0f);
+              }
+
+              juce::Font getComboBoxFont(juce::ComboBox&) override
+              {
+                  return juce::Font(juce::FontOptions(13.0f, juce::Font::bold));
+              }
+          };
+          '@
+          Set-Content -Path "Source/CyberSigilLookAndFeel.h" -Value $lookAndFeel -Encoding utf8NoBOM
+
+          $procH = @'
+          #pragma once
+
+          #include <JuceHeader.h>
+          #include <atomic>
+          #include "PitchDetector.h"
+          #include "PitchShifter.h"
+
+          struct VocalPresetBounds
+          {
+              const char* name;
+              float minHz;
+              float maxHz;
+          };
+
+          class AetherTuneAudioProcessor : public juce::AudioProcessor
+          {
+          public:
+              AetherTuneAudioProcessor();
+              ~AetherTuneAudioProcessor() override = default;
+
+              void prepareToPlay(double sampleRate, int samplesPerBlock) override;
+              void releaseResources() override;
+
+              bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
+              void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+              juce::AudioProcessorEditor* createEditor() override;
+              bool hasEditor() const override { return true; }
+
+              const juce::String getName() const override { return "AetherTune"; }
+              bool acceptsMidi() const override { return false; }
+              bool producesMidi() const override { return false; }
+              bool isMidiEffect() const override { return false; }
+              double getTailLengthSeconds() const override { return 0.0; }
+
+              int getNumPrograms() override { return 1; }
+              int getCurrentProgram() override { return 0; }
+              void setCurrentProgram(int) override {}
+              const juce::String getProgramName(int) override { return {}; }
+              void changeProgramName(int, const juce::String&) override {}
+
+              void getStateInformation(juce::MemoryBlock& destData) override;
+              void setStateInformation(const void* data, int sizeInBytes) override;
+
+              juce::AudioProcessorValueTreeState apvts;
+              static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+              std::atomic<float> uiInputHz{ 0.0f };
+              std::atomic<float> uiTargetHz{ 0.0f };
+              std::atomic<float> uiOutputHz{ 0.0f };
+              std::atomic<float> uiCentsOffset{ 0.0f };
+              std::atomic<int>   uiTargetMidi{ -1 };
+              std::atomic<bool>  uiVoiced{ false };
+
+          private:
+              float quantizeMidi(float midiFloat, int rootNote, int scaleIndex) const noexcept;
+
+              VocalPitchDetector pitchDetector;
+              VocalPitchShifter pitchShifter;
+
+              std::atomic<float>* speedParam = nullptr;
+              std::atomic<float>* humanizerParam = nullptr;
+              std::atomic<float>* vibratoParam = nullptr;
+              std::atomic<float>* presetParam = nullptr;
+              std::atomic<float>* rootParam = nullptr;
+              std::atomic<float>* scaleParam = nullptr;
+              std::atomic<float>* bypassParam = nullptr;
+
+              double currentSampleRate = 44100.0;
+              float smoothedTargetMidi = 60.0f;
+              float smoothedRatio = 1.0f;
+              float wetEnvelope = 0.0f;
+              float vibratoPhase = 0.0f;
+              float noteHoldSeconds = 0.0f;
+              int lastLockedMidi = -1;
+              int unvoicedHoldSamples = 0;
+
+              JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AetherTuneAudioProcessor)
+          };
+          '@
+          Set-Content -Path "Source/PluginProcessor.h" -Value $procH -Encoding utf8NoBOM
+
+          $procCpp = @'
+          #include "PluginProcessor.h"
+          #include "PluginEditor.h"
+          #include <algorithm>
+          #include <array>
+          #include <cmath>
+
+          namespace
+          {
+              constexpr std::array<VocalPresetBounds, 6> kVocalPresets = {{
+                  { "Low Male",    82.0f,  294.0f },
+                  { "Tenor",      130.0f,  440.0f },
+                  { "Alto Tenor", 175.0f,  587.0f },
+                  { "Alto",       196.0f,  698.0f },
+                  { "Soprano",    262.0f, 1046.0f },
+                  { "Wide Vocal",  65.0f, 1318.0f }
+              }};
+
+              inline float hzToMidi(float hz) noexcept
+              {
+                  return (hz > 0.0f) ? (69.0f + 12.0f * std::log2(hz / 440.0f)) : 0.0f;
+              }
+
+              inline float midiToHz(float midi) noexcept
+              {
+                  return 440.0f * std::pow(2.0f, (midi - 69.0f) / 12.0f);
+              }
+          }
+
+          AetherTuneAudioProcessor::AetherTuneAudioProcessor()
+              : AudioProcessor(BusesProperties()
+                                   .withInput("Input", juce::AudioChannelSet::stereo(), true)
+                                   .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+                apvts(*this, nullptr, "PARAMETERS", createParameterLayout())
+          {
+              speedParam     = apvts.getRawParameterValue("speed");
+              humanizerParam = apvts.getRawParameterValue("humanizer");
+              vibratoParam   = apvts.getRawParameterValue("vibrato");
+              presetParam    = apvts.getRawParameterValue("preset");
+              rootParam      = apvts.getRawParameterValue("root");
+              scaleParam     = apvts.getRawParameterValue("scale");
+              bypassParam    = apvts.getRawParameterValue("bypass");
+          }
+
+          juce::AudioProcessorValueTreeState::ParameterLayout AetherTuneAudioProcessor::createParameterLayout()
+          {
+              std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
+
+              params.push_back(std::make_unique<juce::AudioParameterFloat>(
+                  juce::ParameterID{ "speed", 1 }, "Speed",
+                  juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f), 86.0f));
+
+              params.push_back(std::make_unique<juce::AudioParameterFloat>(
+                  juce::ParameterID{ "humanizer", 1 }, "Humanizer",
+                  juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f), 18.0f));
+
+              params.push_back(std::make_unique<juce::AudioParameterFloat>(
+                  juce::ParameterID{ "vibrato", 1 }, "Vibrato",
+                  juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f), 18.0f));
+
+              params.push_back(std::make_unique<juce::AudioParameterChoice>(
+                  juce::ParameterID{ "preset", 1 }, "Vocal Preset",
+                  juce::StringArray{ "Low Male", "Tenor", "Alto Tenor", "Alto", "Soprano", "Wide Vocal" }, 1));
+
+              params.push_back(std::make_unique<juce::AudioParameterChoice>(
+                  juce::ParameterID{ "root", 1 }, "Key",
+                  juce::StringArray{ "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 0));
+
+              params.push_back(std::make_unique<juce::AudioParameterChoice>(
+                  juce::ParameterID{ "scale", 1 }, "Scale",
+                  juce::StringArray{ "Chromatic", "Major", "Minor", "Pent. Minor", "Harm. Minor" }, 0));
+
+              params.push_back(std::make_unique<juce::AudioParameterBool>(
+                  juce::ParameterID{ "bypass", 1 }, "Bypass", false));
+
+              return { params.begin(), params.end() };
+          }
+
+          void AetherTuneAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
+          {
+              juce::ignoreUnused(samplesPerBlock);
+              currentSampleRate = (sampleRate > 8000.0) ? sampleRate : 44100.0;
+              pitchDetector.prepare(currentSampleRate);
+              pitchShifter.prepare(currentSampleRate, getTotalNumOutputChannels());
+
+              smoothedRatio = 1.0f;
+              wetEnvelope = 0.0f;
+              vibratoPhase = 0.0f;
+              noteHoldSeconds = 0.0f;
+              lastLockedMidi = -1;
+              unvoicedHoldSamples = 0;
+          }
+
+          void AetherTuneAudioProcessor::releaseResources()
+          {
+              pitchDetector.reset();
+              pitchShifter.reset();
+          }
+
+          bool AetherTuneAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
+          {
+              const auto& mainIn  = layouts.getMainInputChannelSet();
+              const auto& mainOut = layouts.getMainOutputChannelSet();
+
+              if (mainOut != juce::AudioChannelSet::mono()
+                  && mainOut != juce::AudioChannelSet::stereo())
+                  return false;
+
+              if (mainIn != juce::AudioChannelSet::mono()
+                  && mainIn != juce::AudioChannelSet::stereo())
+                  return false;
+
+              if (mainIn == juce::AudioChannelSet::stereo()
+                  && mainOut == juce::AudioChannelSet::mono())
+                  return false;
+
+              return true;
+          }
+
+          float AetherTuneAudioProcessor::quantizeMidi(float midiFloat, int rootNote, int scaleIndex) const noexcept
+          {
+              static constexpr int chromatic[12] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+              static constexpr int major[7]      = { 0, 2, 4, 5, 7, 9, 11 };
+              static constexpr int minor[7]      = { 0, 2, 3, 5, 7, 8, 10 };
+              static constexpr int pentMin[5]    = { 0, 3, 5, 7, 10 };
+              static constexpr int harmMin[7]    = { 0, 2, 3, 5, 7, 8, 11 };
+
+              const int* intervals = chromatic;
+              int count = 12;
+
+              switch (scaleIndex)
+              {
+                  case 1: intervals = major;   count = 7; break;
+                  case 2: intervals = minor;   count = 7; break;
+                  case 3: intervals = pentMin; count = 5; break;
+                  case 4: intervals = harmMin; count = 7; break;
+                  default: break;
+              }
+
+              const int baseOct = static_cast<int>(std::floor(midiFloat / 12.0f));
+              float bestMidi = std::round(midiFloat);
+              float bestDist = 999.0f;
+
+              for (int oct = baseOct - 1; oct <= baseOct + 1; ++oct)
+              {
+                  for (int i = 0; i < count; ++i)
+                  {
+                      const float candidate = static_cast<float>(oct * 12 + ((rootNote + intervals[i]) % 12));
+                      const float dist = std::abs(candidate - midiFloat);
+                      if (dist < bestDist)
+                      {
+                          bestDist = dist;
+                          bestMidi = candidate;
+                      }
+                  }
+              }
+
+              return bestMidi;
+          }
+
+          void AetherTuneAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
+          {
+              juce::ignoreUnused(midiMessages);
+              juce::ScopedNoDenormals noDenormals;
+
+              const int numChannels = buffer.getNumChannels();
+              const int numSamples = buffer.getNumSamples();
+              const int numInputCh = getTotalNumInputChannels();
+
+              for (int ch = numInputCh; ch < getTotalNumOutputChannels(); ++ch)
+                  buffer.clear(ch, 0, numSamples);
+
+              const float speedNorm     = std::clamp(speedParam->load() / 100.0f, 0.0f, 1.0f);
+              const float humanizerNorm = std::clamp(humanizerParam->load() / 100.0f, 0.0f, 1.0f);
+              const float vibratoNorm   = std::clamp(vibratoParam->load() / 100.0f, 0.0f, 1.0f);
+              const int presetIdx       = std::clamp(static_cast<int>(std::round(presetParam->load())),
+                                                     0, static_cast<int>(kVocalPresets.size()) - 1);
+              const int rootIdx         = std::clamp(static_cast<int>(std::round(rootParam->load())), 0, 11);
+              const int scaleIdx        = std::clamp(static_cast<int>(std::round(scaleParam->load())), 0, 4);
+              const bool bypassed       = bypassParam->load() > 0.5f;
+
+              const auto& preset = kVocalPresets[static_cast<size_t>(presetIdx)];
+              const float invSr = 1.0f / static_cast<float>(currentSampleRate);
+              constexpr float twoPi = 6.28318530718f;
+
+              const float baseTau = 0.28f * std::pow(0.0053f, speedNorm);
+              const int holdLimit = static_cast<int>(currentSampleRate * 0.045);
+
+              for (int n = 0; n < numSamples; ++n)
+              {
+                  float monoSum = 0.0f;
+                  const int activeInputs = std::max(1, std::min(numInputCh, numChannels));
+                  for (int ch = 0; ch < activeInputs; ++ch)
+                      monoSum += buffer.getReadPointer(ch)[n];
+                  const float monoIn = monoSum / static_cast<float>(activeInputs);
+
+                  if (pitchDetector.pushSample(monoIn, preset.minHz, preset.maxHz))
+                  {
+                      if (pitchDetector.isVoiced())
+                      {
+                          const float inHz = pitchDetector.getFrequencyHz();
+                          const float inMidi = hzToMidi(inHz);
+                          const float targetMidi = quantizeMidi(inMidi, rootIdx, scaleIdx);
+                          const int targetRounded = static_cast<int>(std::round(targetMidi));
+
+                          if (targetRounded != lastLockedMidi)
+                          {
+                              lastLockedMidi = targetRounded;
+                              noteHoldSeconds = 0.0f;
+                          }
+
+                          smoothedTargetMidi = targetMidi;
+                          unvoicedHoldSamples = 0;
+
+                          uiInputHz.store(inHz, std::memory_order_relaxed);
+                          uiTargetHz.store(midiToHz(targetMidi), std::memory_order_relaxed);
+                          uiTargetMidi.store(targetRounded, std::memory_order_relaxed);
+                          uiCentsOffset.store((inMidi - targetMidi) * 100.0f, std::memory_order_relaxed);
+                          uiVoiced.store(true, std::memory_order_relaxed);
+                      }
+                      else
+                      {
+                          if (unvoicedHoldSamples > holdLimit)
+                          {
+                              noteHoldSeconds = 0.0f;
+                              uiVoiced.store(false, std::memory_order_relaxed);
+                              uiCentsOffset.store(0.0f, std::memory_order_relaxed);
+                          }
+                      }
+                  }
+
+                  const bool voiced = pitchDetector.isVoiced();
+                  if (!voiced)
+                      unvoicedHoldSamples = std::min(unvoicedHoldSamples + 1, holdLimit + 10);
+                  else
+                      noteHoldSeconds = std::min(noteHoldSeconds + invSr, 5.0f);
+
+                  float desiredRatio = 1.0f;
+                  if (voiced && !bypassed)
+                  {
+                      const float inHz = pitchDetector.getFrequencyHz();
+                      const float inMidi = hzToMidi(inHz);
+
+                      const float sustainFactor = std::clamp((noteHoldSeconds - 0.05f) / 0.25f, 0.0f, 1.0f);
+                      const float driftAllow = humanizerNorm * sustainFactor * 0.45f;
+                      const float blendedTargetMidi = smoothedTargetMidi + (inMidi - smoothedTargetMidi) * driftAllow;
+
+                      vibratoPhase += 5.4f * invSr;
+                      if (vibratoPhase >= 1.0f)
+                          vibratoPhase -= 1.0f;
+                      const float vibRamp = std::clamp(noteHoldSeconds / 0.22f, 0.0f, 1.0f);
+                      const float vibSemitones = std::sin(twoPi * vibratoPhase) * (vibratoNorm * 0.28f * vibRamp);
+
+                      const float finalTargetMidi = blendedTargetMidi + vibSemitones;
+                      const float targetHz = midiToHz(finalTargetMidi);
+                      desiredRatio = std::clamp(targetHz / std::max(40.0f, inHz), 0.5f, 2.0f);
+                  }
+
+                  const float sustainRelax = 1.0f + humanizerNorm * std::clamp((noteHoldSeconds - 0.06f) / 0.2f, 0.0f, 1.0f) * 8.0f;
+                  const float effectiveTau = baseTau * sustainRelax;
+                  const float alpha = 1.0f - std::exp(-invSr / std::max(0.0008f, effectiveTau));
+                  smoothedRatio += (desiredRatio - smoothedRatio) * alpha;
+
+                  const float wetTarget = (!bypassed && voiced) ? 1.0f : 0.0f;
+                  const float wetCoeff = (wetTarget > wetEnvelope) ? 0.0045f : 0.0018f;
+                  wetEnvelope += (wetTarget - wetEnvelope) * wetCoeff;
+
+                  pitchShifter.advancePhase(smoothedRatio);
+
+                  if (voiced)
+                      uiOutputHz.store(pitchDetector.getFrequencyHz() * smoothedRatio, std::memory_order_relaxed);
+                  else
+                      uiOutputHz.store(0.0f, std::memory_order_relaxed);
+
+                  for (int ch = 0; ch < numChannels; ++ch)
+                  {
+                      const float inSample = (ch < numInputCh)
+                          ? buffer.getReadPointer(ch)[n]
+                          : buffer.getReadPointer(0)[n];
+                      buffer.getWritePointer(ch)[n] = pitchShifter.processChannel(ch, inSample, wetEnvelope);
+                  }
+              }
+          }
+
+          juce::AudioProcessorEditor* AetherTuneAudioProcessor::createEditor()
+          {
+              return new AetherTuneAudioProcessorEditor(*this);
+          }
+
+          void AetherTuneAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
+          {
+              auto state = apvts.copyState();
+              std::unique_ptr<juce::XmlElement> xml(state.createXml());
+              copyXmlToBinary(*xml, destData);
+          }
+
+          void AetherTuneAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
+          {
+              std::unique_ptr<juce::XmlElement> xmlState(getXmlFromBinary(data, sizeInBytes));
+              if (xmlState != nullptr && xmlState->hasTagName(apvts.state.getType()))
+                  apvts.replaceState(juce::ValueTree::fromXml(*xmlState));
+          }
+
+          juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+          {
+              return new AetherTuneAudioProcessor();
+          }
+          '@
+          Set-Content -Path "Source/PluginProcessor.cpp" -Value $procCpp -Encoding utf8NoBOM
+
+          $editorH = @'
+          #pragma once
+
+          #include <JuceHeader.h>
+          #include <array>
+          #include "PluginProcessor.h"
+          #include "CyberSigilLookAndFeel.h"
+
+          class AetherTuneAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                                 private juce::Timer
+          {
+          public:
+              explicit AetherTuneAudioProcessorEditor(AetherTuneAudioProcessor&);
+              ~AetherTuneAudioProcessorEditor() override;
+
+              void paint(juce::Graphics&) override;
+              void resized() override;
+
+          private:
+              void timerCallback() override;
+              void drawCyberSigils(juce::Graphics&, juce::Rectangle<float> bounds) const;
+              void drawPitchScope(juce::Graphics&, juce::Rectangle<float> scopeBounds) const;
+
+              AetherTuneAudioProcessor& audioProcessor;
+              CyberSigilLookAndFeel sigilLookAndFeel;
+
+              juce::Slider speedSlider;
+              juce::Slider humanizerSlider;
+              juce::Slider vibratoSlider;
+
+              juce::Label speedLabel;
+              juce::Label humanizerLabel;
+              juce::Label vibratoLabel;
+
+              juce::ComboBox presetBox;
+              juce::ComboBox rootBox;
+              juce::ComboBox scaleBox;
+              juce::ToggleButton bypassButton{ "BYPASS" };
+
+              using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
+              using ComboAttachment  = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+              using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
+
+              std::unique_ptr<SliderAttachment> speedAttach;
+              std::unique_ptr<SliderAttachment> humanizerAttach;
+              std::unique_ptr<SliderAttachment> vibratoAttach;
+              std::unique_ptr<ComboAttachment>  presetAttach;
+              std::unique_ptr<ComboAttachment>  rootAttach;
+              std::unique_ptr<ComboAttachment>  scaleAttach;
+              std::unique_ptr<ButtonAttachment> bypassAttach;
+
+              static constexpr size_t kHistorySize = 96;
+              std::array<float, kHistorySize> inMidiHistory{};
+              std::array<float, kHistorySize> outMidiHistory{};
+              size_t historyHead = 0;
+
+              float currentCents = 0.0f;
+              int currentMidi = -1;
+              bool isVoiced = false;
+
+              JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AetherTuneAudioProcessorEditor)
+          };
+          '@
+          Set-Content -Path "Source/PluginEditor.h" -Value $editorH -Encoding utf8NoBOM
+
+          $editorCpp = @'
+          #include "PluginEditor.h"
+          #include <algorithm>
+          #include <cmath>
+
+          namespace
+          {
+              const char* kNoteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+
+              inline float hzToMidiSafe(float hz) noexcept
+              {
+                  return (hz > 20.0f) ? (69.0f + 12.0f * std::log2(hz / 440.0f)) : 0.0f;
+              }
+          }
+
+          AetherTuneAudioProcessorEditor::AetherTuneAudioProcessorEditor(AetherTuneAudioProcessor& p)
+              : AudioProcessorEditor(&p), audioProcessor(p)
+          {
+              setLookAndFeel(&sigilLookAndFeel);
+              setSize(760, 480);
+
+              auto configureKnob = [this](juce::Slider& slider, juce::Label& label, const juce::String& name)
+              {
+                  slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+                  slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 78, 22);
+                  slider.setColour(juce::Slider::textBoxTextColourId, juce::Colour(0xff23121e));
+                  slider.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+                  slider.setColour(juce::Slider::textBoxBackgroundColourId, juce::Colour(0x33ffffff));
+                  slider.setTextValueSuffix(" %");
+                  addAndMakeVisible(slider);
+
+                  label.setText(name, juce::dontSendNotification);
+                  label.setJustificationType(juce::Justification::centred);
+                  label.setFont(juce::Font(juce::FontOptions(14.0f, juce::Font::bold)));
+                  label.setColour(juce::Label::textColourId, juce::Colour(0xff261320));
+                  addAndMakeVisible(label);
+              };
+
+              configureKnob(speedSlider, speedLabel, "SPEED");
+              configureKnob(humanizerSlider, humanizerLabel, "HUMANIZER");
+              configureKnob(vibratoSlider, vibratoLabel, "VIBRATO");
+
+              presetBox.addItemList({ "Low Male", "Tenor", "Alto Tenor", "Alto", "Soprano", "Wide Vocal" }, 1);
+              rootBox.addItemList({ "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 1);
+              scaleBox.addItemList({ "Chromatic", "Major", "Minor", "Pent. Minor", "Harm. Minor" }, 1);
+
+              addAndMakeVisible(presetBox);
+              addAndMakeVisible(rootBox);
+              addAndMakeVisible(scaleBox);
+
+              bypassButton.setColour(juce::ToggleButton::textColourId, juce::Colour(0xff261320));
+              bypassButton.setColour(juce::ToggleButton::tickColourId, juce::Colour(0xffd94d8c));
+              addAndMakeVisible(bypassButton);
+
+              speedAttach     = std::make_unique<SliderAttachment>(audioProcessor.apvts, "speed", speedSlider);
+              humanizerAttach = std::make_unique<SliderAttachment>(audioProcessor.apvts, "humanizer", humanizerSlider);
+              vibratoAttach   = std::make_unique<SliderAttachment>(audioProcessor.apvts, "vibrato", vibratoSlider);
+              presetAttach    = std::make_unique<ComboAttachment>(audioProcessor.apvts, "preset", presetBox);
+              rootAttach      = std::make_unique<ComboAttachment>(audioProcessor.apvts, "root", rootBox);
+              scaleAttach     = std::make_unique<ComboAttachment>(audioProcessor.apvts, "scale", scaleBox);
+              bypassAttach    = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "bypass", bypassButton);
+
+              startTimerHz(30);
+          }
+
+          AetherTuneAudioProcessorEditor::~AetherTuneAudioProcessorEditor()
+          {
+              stopTimer();
+              setLookAndFeel(nullptr);
+          }
+
+          void AetherTuneAudioProcessorEditor::timerCallback()
+          {
+              const bool voiced = audioProcessor.uiVoiced.load(std::memory_order_relaxed);
+              const float inHz  = audioProcessor.uiInputHz.load(std::memory_order_relaxed);
+              const float outHz = audioProcessor.uiOutputHz.load(std::memory_order_relaxed);
+
+              inMidiHistory[historyHead]  = voiced ? hzToMidiSafe(inHz) : 0.0f;
+              outMidiHistory[historyHead] = voiced ? hzToMidiSafe(outHz) : 0.0f;
+              historyHead = (historyHead + 1) % kHistorySize;
+
+              isVoiced = voiced;
+              currentMidi = audioProcessor.uiTargetMidi.load(std::memory_order_relaxed);
+              currentCents = audioProcessor.uiCentsOffset.load(std::memory_order_relaxed);
+
+              repaint();
+          }
+
+          void AetherTuneAudioProcessorEditor::drawCyberSigils(juce::Graphics& g, juce::Rectangle<float> b) const
+          {
+              g.setColour(juce::Colour(0x66401e33));
+              const float cx = b.getCentreX();
+
+              for (int side = -1; side <= 1; side += 2)
+              {
+                  const float s = static_cast<float>(side);
+                  juce::Path wing;
+                  wing.startNewSubPath(cx + s * 115.0f, 34.0f);
+                  wing.quadraticTo(cx + s * 220.0f, 16.0f, cx + s * 320.0f, 52.0f);
+                  wing.quadraticTo(cx + s * 250.0f, 34.0f, cx + s * 165.0f, 44.0f);
+                  wing.closeSubPath();
+                  g.fillPath(wing);
+
+                  juce::Path thorn;
+                  thorn.startNewSubPath(cx + s * 340.0f, b.getBottom() - 28.0f);
+                  thorn.quadraticTo(cx + s * 280.0f, b.getBottom() - 48.0f, cx + s * 210.0f, b.getBottom() - 22.0f);
+                  thorn.quadraticTo(cx + s * 270.0f, b.getBottom() - 32.0f, cx + s * 340.0f, b.getBottom() - 28.0f);
+                  g.fillPath(thorn);
+              }
+
+              juce::Path diamond;
+              diamond.addQuadrilateral(cx, 18.0f, cx + 10.0f, 32.0f, cx, 46.0f, cx - 10.0f, 32.0f);
+              g.setColour(juce::Colour(0xff2b1423));
+              g.fillPath(diamond);
+          }
+
+          void AetherTuneAudioProcessorEditor::drawPitchScope(juce::Graphics& g, juce::Rectangle<float> scope) const
+          {
+              g.setColour(juce::Colour(0xff140d17));
+              g.fillRoundedRectangle(scope, 10.0f);
+              g.setColour(juce::Colour(0x55f8bbd0));
+              g.drawRoundedRectangle(scope, 10.0f, 1.2f);
+
+              g.setColour(juce::Colour(0x22f8bbd0));
+              for (int i = 1; i < 6; ++i)
+              {
+                  const float gy = scope.getY() + scope.getHeight() * (static_cast<float>(i) / 6.0f);
+                  g.drawHorizontalLine(static_cast<int>(gy), scope.getX() + 12.0f, scope.getRight() - 12.0f);
+              }
+
+              const float minMidi = 40.0f;
+              const float maxMidi = 82.0f;
+              auto mapY = [&](float midi)
+              {
+                  const float norm = std::clamp((midi - minMidi) / (maxMidi - minMidi), 0.0f, 1.0f);
+                  return scope.getBottom() - 16.0f - norm * (scope.getHeight() - 32.0f);
+              };
+
+              juce::Path inPath;
+              juce::Path outPath;
+              bool inStarted = false;
+              bool outStarted = false;
+
+              for (size_t i = 0; i < kHistorySize; ++i)
+              {
+                  const size_t idx = (historyHead + i) % kHistorySize;
+                  const float x = scope.getX() + 12.0f
+                                + (static_cast<float>(i) / static_cast<float>(kHistorySize - 1)) * (scope.getWidth() - 24.0f);
+
+                  const float inM = inMidiHistory[idx];
+                  if (inM > 20.0f)
+                  {
+                      const float y = mapY(inM);
+                      if (!inStarted) { inPath.startNewSubPath(x, y); inStarted = true; }
+                      else { inPath.lineTo(x, y); }
+                  }
+                  else { inStarted = false; }
+
+                  const float outM = outMidiHistory[idx];
+                  if (outM > 20.0f)
+                  {
+                      const float y = mapY(outM);
+                      if (!outStarted) { outPath.startNewSubPath(x, y); outStarted = true; }
+                      else { outPath.lineTo(x, y); }
+                  }
+                  else { outStarted = false; }
+              }
+
+              g.setColour(juce::Colour(0x88b498aa));
+              g.strokePath(inPath, juce::PathStrokeType(1.6f));
+
+              g.setColour(juce::Colour(0xffff8fbe));
+              g.strokePath(outPath, juce::PathStrokeType(2.6f, juce::PathStrokeType::curved,
+                                                        juce::PathStrokeType::rounded));
+
+              juce::String noteStr = "--";
+              if (isVoiced && currentMidi >= 0)
+              {
+                  const int octave = (currentMidi / 12) - 1;
+                  noteStr = juce::String(kNoteNames[currentMidi % 12]) + juce::String(octave);
+              }
+
+              g.setColour(juce::Colour(0xfffce8f0));
+              g.setFont(juce::Font(juce::FontOptions(24.0f, juce::Font::bold)));
+              g.drawText(noteStr, scope.reduced(16.0f, 10.0f), juce::Justification::topRight);
+
+              juce::String centsStr = isVoiced
+                  ? ((currentCents >= 0.0f ? "+" : "") + juce::String(currentCents, 1) + " c")
+                  : "0.0 c";
+              g.setColour(juce::Colour(0xfff4a4c0));
+              g.setFont(juce::Font(juce::FontOptions(12.0f)));
+              g.drawText(centsStr, scope.reduced(16.0f, 38.0f), juce::Justification::topRight);
+          }
+
+          void AetherTuneAudioProcessorEditor::paint(juce::Graphics& g)
+          {
+              const auto bounds = getLocalBounds().toFloat();
+
+              juce::ColourGradient bgGrad(juce::Colour(0xfffce8f0), 0.0f, 0.0f,
+                                          juce::Colour(0xffe7b7ca), 0.0f, bounds.getBottom(), false);
+              g.setGradientFill(bgGrad);
+              g.fillAll();
+
+              g.setColour(juce::Colour(0x66844361));
+              g.drawRect(bounds.reduced(1.0f), 1.5f);
+
+              drawCyberSigils(g, bounds);
+
+              g.setColour(juce::Colour(0xff23121e));
+              g.setFont(juce::Font(juce::FontOptions(22.0f, juce::Font::bold)));
+              g.drawText("AETHERTUNE", 0, 18, getWidth(), 28, juce::Justification::centred);
+
+              g.setColour(juce::Colour(0xff6b3a54));
+              g.setFont(juce::Font(juce::FontOptions(11.0f)));
+              g.drawText("VST3 VOCAL PITCH CORRECTOR", 0, 44, getWidth(), 16, juce::Justification::centred);
+
+              drawPitchScope(g, { 34.0f, 114.0f, static_cast<float>(getWidth() - 68), 152.0f });
+          }
+
+          void AetherTuneAudioProcessorEditor::resized()
+          {
+              presetBox.setBounds(34, 74, 170, 28);
+              rootBox.setBounds(216, 74, 84, 28);
+              scaleBox.setBounds(312, 74, 148, 28);
+              bypassButton.setBounds(getWidth() - 126, 74, 92, 28);
+
+              const int knobSize = 132;
+              const int yKnob = 290;
+              const int center = getWidth() / 2;
+              const int spacing = 210;
+
+              speedSlider.setBounds(center - spacing - knobSize / 2, yKnob, knobSize, knobSize);
+              speedLabel.setBounds(center - spacing - knobSize / 2, yKnob + knobSize + 2, knobSize, 22);
+
+              humanizerSlider.setBounds(center - knobSize / 2, yKnob, knobSize, knobSize);
+              humanizerLabel.setBounds(center - knobSize / 2, yKnob + knobSize + 2, knobSize, 22);
+
+              vibratoSlider.setBounds(center + spacing - knobSize / 2, yKnob, knobSize, knobSize);
+              vibratoLabel.setBounds(center + spacing - knobSize / 2, yKnob + knobSize + 2, knobSize, 22);
+          }
+          '@
+          Set-Content -Path "Source/PluginEditor.cpp" -Value $editorCpp -Encoding utf8NoBOM
+
+      - name: Configure CMake (VST3 x64)
+        run: cmake -B build -A x64
+
+      - name: Compile AetherTune VST3
+        run: cmake --build build --config Release --parallel
+
+      - name: Package VST3 ZIP
+        shell: pwsh
+        run: |
+          $vst3Path = "build/AetherTune_artefacts/Release/VST3/AetherTune.vst3"
+          if (-not (Test-Path $vst3Path)) {
+            Write-Error "VST3 output not found at $vst3Path"
+            exit 1
+          }
+          Compress-Archive -Path $vst3Path -DestinationPath "AetherTune-VST3-Win64.zip" -Force
+
+      - name: Ensure Inno Setup is installed
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build Windows Installer (.exe)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $iscc "installer/AetherTune.iss"
+          if (-not (Test-Path "Output/AetherTune_Setup_Win64.exe")) {
+            Write-Error "Installer executable was not generated"
+            exit 1
+          }
+
+      - name: Upload VST3 ZIP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AetherTune-VST3-Win64
+          path: AetherTune-VST3-Win64.zip
+
+      - name: Upload Windows Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AetherTune-Windows-Installer
+          path: Output/AetherTune_Setup_Win64.exe
+
+      - name: Publish GitHub Release (on tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            AetherTune-VST3-Win64.zip
+            Output/AetherTune_Setup_Win64.exe
